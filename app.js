@@ -96,11 +96,14 @@ function getDueCards() {
   return state.cards.filter((c) => !c.nextDue || c.nextDue <= now);
 }
 
-// Speech Synthesis (works offline with device voices)
+let currentUtterance = null;
+
+// Speech Synthesis (works offline with device voices, iOS Safari compatible)
 function stopSpeech() {
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
+  currentUtterance = null;
   activeSpeakingIdx = -1;
 }
 
@@ -109,17 +112,38 @@ function speakText(text, rate = speechRate, onEnd) {
     showToast('Síntese de voz não suportada neste navegador.');
     return;
   }
-  window.speechSynthesis.cancel();
+
+  const synth = window.speechSynthesis;
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = 'en-US';
   utter.rate = rate;
-  const voices = window.speechSynthesis.getVoices();
-  const enVoice = voices.find((v) => v.lang.startsWith('en-US')) || voices.find((v) => v.lang.startsWith('en'));
-  if (enVoice) utter.voice = enVoice;
+  utter.pitch = 1;
+  utter.volume = 1;
+
+  const voices = synth.getVoices();
+  const enVoices = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
+  const preferredVoice =
+    enVoices.find((v) => /en[-_]US/i.test(v.lang) && v.localService) ||
+    enVoices.find((v) => /en[-_]US/i.test(v.lang)) ||
+    enVoices[0];
+  if (preferredVoice) utter.voice = preferredVoice;
+
+  currentUtterance = utter;
   utter.onend = () => {
+    currentUtterance = null;
     if (onEnd) onEnd();
   };
-  window.speechSynthesis.speak(utter);
+  utter.onerror = () => {
+    currentUtterance = null;
+    activeSpeakingIdx = -1;
+  };
+
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    setTimeout(() => synth.speak(utter), 60);
+  } else {
+    synth.speak(utter);
+  }
 }
 
 function playAllSentences(sentences) {
@@ -132,11 +156,11 @@ function playAllSentences(sentences) {
       return;
     }
     activeSpeakingIdx = idx;
-    render();
     speakText(sentences[idx].en, speechRate, () => {
       idx += 1;
       next();
     });
+    render();
   }
   next();
 }
@@ -891,11 +915,11 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.speakIdx);
       activeSpeakingIdx = idx;
-      render();
       speakText(activeLesson.lesson.sentences[idx].en, speechRate, () => {
         activeSpeakingIdx = -1;
         render();
       });
+      render();
     });
   });
 

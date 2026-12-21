@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fluent-offline-v1';
+const CACHE_NAME = 'fluent-offline-v2';
 const ASSETS = [
   './',
   './index.html',
