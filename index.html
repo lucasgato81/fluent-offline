@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#240059" />
+  <meta name="description" content="FluentOffline — Curso de Inglês Offline para Computador e Celular" />
+  <title>FluentOffline — Inglês em Qualquer Lugar</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header id="topbar" class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brandHome" role="button" tabindex="0">
+        <span class="brand-badge">F</span>
+        <span class="brand-name">Fluent<span>Offline</span></span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Navegação principal">
+        <button class="nav-tab active" data-route="dashboard">Meu Curso</button>
+        <button class="nav-tab" data-route="flashcards">
+          Memorização <span id="dueBadge" class="pill-count hidden">0</span>
+        </button>
+        <button class="nav-tab" data-route="notebook">Caderno &amp; Backup</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="streakPill" class="status-pill streak-pill" title="Dias seguidos de estudo">🔥 0d</span>
+        <span id="networkPill" class="status-pill net-pill">● Online</span>
+        <button id="installBtn" class="btn-install hidden">Instalar App</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="app-container"></main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
