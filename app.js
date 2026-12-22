@@ -34,6 +34,7 @@ let activeSpeakingIdx = -1;
 let listeningKey = null;
 let recognitionInstance = null;
 let speechResults = {};
+let manualCheckKey = null;
 let showCardAnswer = false;
 let deferredInstallPrompt = null;
 let searchQuery = '';
@@ -104,7 +105,10 @@ let currentUtterance = null;
 // Speech Synthesis (works offline with device voices, iOS Safari compatible)
 function stopSpeech() {
   if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
   }
   currentUtterance = null;
   activeSpeakingIdx = -1;
@@ -233,6 +237,9 @@ function evaluatePronunciation(expected, spoken) {
 
 function stopRecognition() {
   if (recognitionInstance) {
+    recognitionInstance.onresult = null;
+    recognitionInstance.onerror = null;
+    recognitionInstance.onend = null;
     try {
       recognitionInstance.abort();
     } catch {
@@ -246,7 +253,9 @@ function stopRecognition() {
 function startPronunciationCheck(key, expectedText) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) {
-    showToast('Reconhecimento de voz não suportado neste navegador. Use Chrome, Edge ou Safari.');
+    manualCheckKey = key;
+    showToast('Use o microfone (Ditado) do teclado abaixo para falar a frase.');
+    render();
     return;
   }
 
@@ -269,6 +278,7 @@ function startPronunciationCheck(key, expectedText) {
   rec.onresult = (event) => {
     const spoken = event.results?.[0]?.[0]?.transcript || '';
     speechResults[key] = evaluatePronunciation(expectedText, spoken);
+    manualCheckKey = null;
     listeningKey = null;
     recognitionInstance = null;
     render();
@@ -280,16 +290,20 @@ function startPronunciationCheck(key, expectedText) {
     const err = event.error || 'desconhecido';
     if (err === 'not-allowed') {
       showToast('Permissão do microfone negada. Libere o microfone no navegador.');
-    } else if (err === 'service-not-allowed') {
-      showToast('Ative "Ativar Ditado" em Ajustes > Geral > Teclado no iPhone (e evite aba privada).');
+    } else if (err === 'service-not-allowed' || err === 'aborted') {
+      manualCheckKey = key;
+      showToast('Navegador bloqueou o mic direto. Use o Ditado do teclado abaixo (Win+H no PC ou 🎤 no celular)!');
     } else if (err === 'audio-capture') {
-      showToast('Não foi possível acessar o microfone do aparelho.');
+      manualCheckKey = key;
+      showToast('Microfone indisponível. Use o campo de Ditado abaixo.');
     } else if (err === 'network') {
-      showToast('O reconhecimento de voz precisa de conexão com a internet.');
+      manualCheckKey = key;
+      showToast('Sem conexão para voz direta. Use o Ditado do teclado abaixo.');
     } else if (err === 'no-speech') {
       showToast('Não ouvi sua voz. Toque no microfone e fale próximo ao aparelho.');
     } else {
-      showToast(`Não foi possível capturar o áudio (${err}). Tente novamente.`);
+      manualCheckKey = key;
+      showToast(`Erro (${err}). Use o campo de Ditado abaixo.`);
     }
     render();
   };
@@ -305,23 +319,36 @@ function startPronunciationCheck(key, expectedText) {
   try {
     rec.start();
     render();
-  } catch (e) {
+  } catch {
     listeningKey = null;
     recognitionInstance = null;
-    showToast('Erro ao iniciar o microfone neste navegador.');
+    manualCheckKey = key;
+    showToast('Use o Ditado do teclado abaixo para testar sua fala.');
     render();
   }
 }
 
-function renderSpeechFeedback(key) {
+function renderSpeechFeedback(key, expectedText) {
   const res = speechResults[key];
-  if (!res) return '';
+  const showManual = manualCheckKey === key;
   return `
-    <div class="speech-feedback ${res.statusClass}">
-      <div><strong>${res.message}</strong> (${res.score}%)</div>
-      <div style="margin-top:4px;">Você disse: <em>"${escapeHtml(res.transcript)}"</em></div>
-      <div style="margin-top:4px;">Comparação: ${res.wordHtml}</div>
-    </div>
+    ${
+      showManual
+        ? `<form class="manual-speech-form" data-manual-key="${key}" data-manual-text="${escapeHtml(expectedText)}" style="margin-top:8px;display:flex;gap:6px;">
+            <input class="input-field" name="spoken" placeholder="Use 🎤 Ditado do teclado (ou Win+H) e fale..." style="padding:7px 10px;font-size:13px;" required />
+            <button class="btn-secondary" type="submit" style="padding:7px 12px;font-size:12px;">Verificar</button>
+          </form>`
+        : ''
+    }
+    ${
+      res
+        ? `<div class="speech-feedback ${res.statusClass}">
+            <div><strong>${res.message}</strong> (${res.score}%)</div>
+            <div style="margin-top:4px;">Você disse: <em>"${escapeHtml(res.transcript)}"</em></div>
+            <div style="margin-top:4px;">Comparação: ${res.wordHtml}</div>
+          </div>`
+        : ''
+    }
   `;
 }
 
@@ -597,7 +624,7 @@ function renderMiniModal() {
           <div style="flex:1;">
             <strong>${escapeHtml(p.en)}</strong>
             <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(p.pt)}</div>
-            ${renderSpeechFeedback(key)}
+            ${renderSpeechFeedback(key, p.en)}
           </div>
           <div class="sentence-actions">
             <button class="btn-play-line" data-speak="${escapeHtml(p.en)}" title="Ouvir pronúncia">▶</button>
@@ -708,7 +735,7 @@ function renderLessonPlayer() {
                 <div style="font-size:13px;color:var(--text-muted);margin-top:2px;">${escapeHtml(s.pt)}</div>
                 ${s.note ? `<div style="font-size:12px;color:var(--accent-violet);margin-top:4px;">💡 ${escapeHtml(s.note)}</div>` : ''}
                 ${isListening ? '<div style="font-size:12px;color:var(--accent-pink);font-weight:700;margin-top:6px;">🎙 Ouvindo... fale a frase em inglês agora!</div>' : ''}
-                ${renderSpeechFeedback(key)}
+                ${renderSpeechFeedback(key, s.en)}
               </div>
               <div class="sentence-actions">
                 <button class="btn-play-line" data-speak-idx="${i}" title="Ouvir frase">▶</button>
@@ -1105,6 +1132,20 @@ function bindEvents() {
   document.querySelectorAll('[data-mic-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
       startPronunciationCheck(btn.dataset.micKey, btn.dataset.micText);
+    });
+  });
+
+  document.querySelectorAll('.manual-speech-form').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const spoken = String(fd.get('spoken') || '').trim();
+      if (!spoken) return;
+      const key = form.dataset.manualKey;
+      const expected = form.dataset.manualText;
+      speechResults[key] = evaluatePronunciation(expected, spoken);
+      manualCheckKey = null;
+      render();
     });
   });
 
