@@ -33,6 +33,7 @@ let speechRate = 1.0;
 let activeSpeakingIdx = -1;
 let listeningKey = null;
 let recognitionInstance = null;
+let lastInterimTranscript = '';
 let speechResults = {};
 let manualCheckKey = null;
 let showCardAnswer = false;
@@ -260,31 +261,60 @@ function startPronunciationCheck(key, expectedText) {
   }
 
   if (listeningKey === key) {
-    stopRecognition();
-    render();
+    if (recognitionInstance) {
+      try {
+        recognitionInstance.stop();
+      } catch {
+        stopRecognition();
+        render();
+      }
+    } else {
+      listeningKey = null;
+      render();
+    }
     return;
   }
 
   stopSpeech();
   stopRecognition();
+  lastInterimTranscript = '';
 
   const rec = new SpeechRec();
   rec.lang = 'en-US';
-  rec.interimResults = false;
+  rec.interimResults = true;
   rec.maxAlternatives = 1;
   recognitionInstance = rec;
   listeningKey = key;
 
   rec.onresult = (event) => {
-    const spoken = event.results?.[0]?.[0]?.transcript || '';
-    speechResults[key] = evaluatePronunciation(expectedText, spoken);
-    manualCheckKey = null;
-    listeningKey = null;
-    recognitionInstance = null;
-    render();
+    let transcript = '';
+    let isFinal = false;
+    for (let i = 0; i < event.results.length; i++) {
+      transcript += (event.results[i][0]?.transcript || '') + ' ';
+      if (event.results[i].isFinal) isFinal = true;
+    }
+    transcript = transcript.trim();
+    if (transcript) lastInterimTranscript = transcript;
+
+    if (isFinal && transcript) {
+      speechResults[key] = evaluatePronunciation(expectedText, transcript);
+      manualCheckKey = null;
+      lastInterimTranscript = '';
+      listeningKey = null;
+      recognitionInstance = null;
+      render();
+    }
   };
 
   rec.onerror = (event) => {
+    if (lastInterimTranscript) {
+      speechResults[key] = evaluatePronunciation(expectedText, lastInterimTranscript);
+      lastInterimTranscript = '';
+      listeningKey = null;
+      recognitionInstance = null;
+      render();
+      return;
+    }
     listeningKey = null;
     recognitionInstance = null;
     const err = event.error || 'desconhecido';
@@ -310,6 +340,11 @@ function startPronunciationCheck(key, expectedText) {
 
   rec.onend = () => {
     if (listeningKey === key) {
+      if (lastInterimTranscript) {
+        speechResults[key] = evaluatePronunciation(expectedText, lastInterimTranscript);
+        manualCheckKey = null;
+      }
+      lastInterimTranscript = '';
       listeningKey = null;
       recognitionInstance = null;
       render();
