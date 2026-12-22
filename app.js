@@ -629,6 +629,7 @@ function renderMiniModal() {
           <div class="sentence-actions">
             <button class="btn-play-line" data-speak="${escapeHtml(p.en)}" title="Ouvir pronúncia">▶</button>
             <button class="btn-mic-line ${isListening ? 'listening' : ''}" data-mic-key="${key}" data-mic-text="${escapeHtml(p.en)}" title="Falar e verificar pronúncia">${isListening ? '⏹' : '🎤'}</button>
+            <button class="btn-play-line" data-manual-toggle="${key}" title="Usar ditado do teclado (Win+H / 🎤)">⌨️</button>
           </div>
         </div>
       `;
@@ -740,6 +741,7 @@ function renderLessonPlayer() {
               <div class="sentence-actions">
                 <button class="btn-play-line" data-speak-idx="${i}" title="Ouvir frase">▶</button>
                 <button class="btn-mic-line ${isListening ? 'listening' : ''}" data-mic-key="${key}" data-mic-text="${escapeHtml(s.en)}" title="Falar e verificar pronúncia">${isListening ? '⏹' : '🎤'}</button>
+                <button class="btn-play-line" data-manual-toggle="${key}" title="Usar ditado do teclado (Win+H / 🎤)">⌨️</button>
               </div>
             </div>
           `;
@@ -1135,6 +1137,14 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll('[data-manual-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.manualToggle;
+      manualCheckKey = manualCheckKey === key ? null : key;
+      render();
+    });
+  });
+
   document.querySelectorAll('.manual-speech-form').forEach((form) => {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1308,8 +1318,17 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 if ('serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!refreshing) {
+      refreshing = true;
+      window.location.reload();
+    }
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   });
 }
 
