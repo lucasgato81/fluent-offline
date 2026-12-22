@@ -265,7 +265,6 @@ function startPronunciationCheck(key, expectedText) {
   rec.maxAlternatives = 1;
   recognitionInstance = rec;
   listeningKey = key;
-  render();
 
   rec.onresult = (event) => {
     const spoken = event.results?.[0]?.[0]?.transcript || '';
@@ -278,12 +277,19 @@ function startPronunciationCheck(key, expectedText) {
   rec.onerror = (event) => {
     listeningKey = null;
     recognitionInstance = null;
-    if (event.error === 'not-allowed') {
+    const err = event.error || 'desconhecido';
+    if (err === 'not-allowed') {
       showToast('Permissão do microfone negada. Libere o microfone no navegador.');
-    } else if (event.error === 'no-speech') {
+    } else if (err === 'service-not-allowed') {
+      showToast('Ative "Ativar Ditado" em Ajustes > Geral > Teclado no iPhone (e evite aba privada).');
+    } else if (err === 'audio-capture') {
+      showToast('Não foi possível acessar o microfone do aparelho.');
+    } else if (err === 'network') {
+      showToast('O reconhecimento de voz precisa de conexão com a internet.');
+    } else if (err === 'no-speech') {
       showToast('Não ouvi sua voz. Toque no microfone e fale próximo ao aparelho.');
     } else {
-      showToast('Não foi possível capturar o áudio. Tente novamente.');
+      showToast(`Não foi possível capturar o áudio (${err}). Tente novamente.`);
     }
     render();
   };
@@ -298,10 +304,11 @@ function startPronunciationCheck(key, expectedText) {
 
   try {
     rec.start();
-  } catch {
+    render();
+  } catch (e) {
     listeningKey = null;
     recognitionInstance = null;
-    showToast('Erro ao iniciar o microfone.');
+    showToast('Erro ao iniciar o microfone neste navegador.');
     render();
   }
 }
