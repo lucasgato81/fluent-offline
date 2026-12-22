@@ -633,6 +633,79 @@ body {
   color: #fff;
 }
 
+.sentence-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-mic-line {
+  background: #f3f0ff;
+  color: var(--bg-deep);
+  border: 1px solid var(--border-soft);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.btn-mic-line:hover {
+  background: var(--accent-violet);
+  color: #fff;
+}
+
+.btn-mic-line.listening {
+  background: var(--accent-pink);
+  color: #fff;
+  border-color: var(--accent-pink);
+  animation: pulseMic 1s infinite;
+}
+
+@keyframes pulseMic {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+.speech-feedback {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.speech-feedback.ok {
+  background: var(--accent-mint-bg);
+  color: #065f46;
+}
+
+.speech-feedback.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.speech-feedback.bad {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.word-ok {
+  color: #047857;
+  font-weight: 700;
+}
+
+.word-miss {
+  color: #b91c1c;
+  text-decoration: underline wavy #ef4444;
+  font-weight: 700;
+}
+
 .player-footer {
   background: rgba(17, 0, 44, 0.92);
   border-top: 1px solid rgba(255, 255, 255, 0.12);

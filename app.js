@@ -31,6 +31,9 @@ let quizSelected = null;
 let quizScore = 0;
 let speechRate = 1.0;
 let activeSpeakingIdx = -1;
+let listeningKey = null;
+let recognitionInstance = null;
+let speechResults = {};
 let showCardAnswer = false;
 let deferredInstallPrompt = null;
 let searchQuery = '';
@@ -163,6 +166,156 @@ function playAllSentences(sentences) {
     render();
   }
   next();
+}
+
+function normalizeWords(text) {
+  const contractions = {
+    "i'm": 'i am',
+    "you're": 'you are',
+    "he's": 'he is',
+    "she's": 'she is',
+    "it's": 'it is',
+    "we're": 'we are',
+    "they're": 'they are',
+    "that's": 'that is',
+    "how's": 'how is',
+    "don't": 'do not',
+    "doesn't": 'does not',
+    "isn't": 'is not',
+    "aren't": 'are not',
+    "i'd": 'i would',
+    "i've": 'i have',
+    "i'll": 'i will',
+    "let's": 'let us'
+  };
+  let cleaned = String(text || '')
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.,!?;:"()\-]/g, ' ');
+  for (const [shortForm, fullForm] of Object.entries(contractions)) {
+    cleaned = cleaned.replace(new RegExp(`\\b${shortForm}\\b`, 'g'), fullForm);
+  }
+  return cleaned.trim().split(/\s+/).filter(Boolean);
+}
+
+function evaluatePronunciation(expected, spoken) {
+  const expectedDisplayWords = String(expected || '').trim().split(/\s+/);
+  const expNorm = normalizeWords(expected);
+  const spkNorm = normalizeWords(spoken);
+  const spkSet = new Set(spkNorm);
+
+  let matches = 0;
+  for (const w of expNorm) {
+    if (spkSet.has(w)) matches += 1;
+  }
+  const score = expNorm.length ? Math.round((matches / expNorm.length) * 100) : 0;
+
+  const wordHtml = expectedDisplayWords
+    .map((rawWord) => {
+      const parts = normalizeWords(rawWord);
+      const ok = parts.length > 0 && parts.every((p) => spkSet.has(p));
+      return `<span class="${ok ? 'word-ok' : 'word-miss'}">${escapeHtml(rawWord)}</span>`;
+    })
+    .join(' ');
+
+  let statusClass = 'bad';
+  let message = '✗ Tente novamente — ouça a frase e repita com calma.';
+  if (score >= 85) {
+    statusClass = 'ok';
+    message = '✓ Excelente! Você falou corretamente!';
+  } else if (score >= 55) {
+    statusClass = 'warn';
+    message = '⚠ Quase lá! Confira as palavras destacadas abaixo.';
+  }
+
+  return { transcript: spoken, score, statusClass, message, wordHtml };
+}
+
+function stopRecognition() {
+  if (recognitionInstance) {
+    try {
+      recognitionInstance.abort();
+    } catch {
+      // ignore
+    }
+    recognitionInstance = null;
+  }
+  listeningKey = null;
+}
+
+function startPronunciationCheck(key, expectedText) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    showToast('Reconhecimento de voz não suportado neste navegador. Use Chrome, Edge ou Safari.');
+    return;
+  }
+
+  if (listeningKey === key) {
+    stopRecognition();
+    render();
+    return;
+  }
+
+  stopSpeech();
+  stopRecognition();
+
+  const rec = new SpeechRec();
+  rec.lang = 'en-US';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  recognitionInstance = rec;
+  listeningKey = key;
+  render();
+
+  rec.onresult = (event) => {
+    const spoken = event.results?.[0]?.[0]?.transcript || '';
+    speechResults[key] = evaluatePronunciation(expectedText, spoken);
+    listeningKey = null;
+    recognitionInstance = null;
+    render();
+  };
+
+  rec.onerror = (event) => {
+    listeningKey = null;
+    recognitionInstance = null;
+    if (event.error === 'not-allowed') {
+      showToast('Permissão do microfone negada. Libere o microfone no navegador.');
+    } else if (event.error === 'no-speech') {
+      showToast('Não ouvi sua voz. Toque no microfone e fale próximo ao aparelho.');
+    } else {
+      showToast('Não foi possível capturar o áudio. Tente novamente.');
+    }
+    render();
+  };
+
+  rec.onend = () => {
+    if (listeningKey === key) {
+      listeningKey = null;
+      recognitionInstance = null;
+      render();
+    }
+  };
+
+  try {
+    rec.start();
+  } catch {
+    listeningKey = null;
+    recognitionInstance = null;
+    showToast('Erro ao iniciar o microfone.');
+    render();
+  }
+}
+
+function renderSpeechFeedback(key) {
+  const res = speechResults[key];
+  if (!res) return '';
+  return `
+    <div class="speech-feedback ${res.statusClass}">
+      <div><strong>${res.message}</strong> (${res.score}%)</div>
+      <div style="margin-top:4px;">Você disse: <em>"${escapeHtml(res.transcript)}"</em></div>
+      <div style="margin-top:4px;">Comparação: ${res.wordHtml}</div>
+    </div>
+  `;
 }
 
 // SM-2 Spaced Repetition
@@ -429,17 +582,23 @@ function renderMiniModal() {
         <button class="btn-secondary" id="closeMiniBtn">Fechar</button>
       </div>
       ${m.phrases
-        .map(
-          (p) => `
+        .map((p, idx) => {
+          const key = `mini-${m.id}-${idx}`;
+          const isListening = listeningKey === key;
+          return `
         <div class="sentence-item">
-          <div>
+          <div style="flex:1;">
             <strong>${escapeHtml(p.en)}</strong>
             <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(p.pt)}</div>
+            ${renderSpeechFeedback(key)}
           </div>
-          <button class="btn-play-line" data-speak="${escapeHtml(p.en)}" title="Ouvir pronúncia">▶</button>
+          <div class="sentence-actions">
+            <button class="btn-play-line" data-speak="${escapeHtml(p.en)}" title="Ouvir pronúncia">▶</button>
+            <button class="btn-mic-line ${isListening ? 'listening' : ''}" data-mic-key="${key}" data-mic-text="${escapeHtml(p.en)}" title="Falar e verificar pronúncia">${isListening ? '⏹' : '🎤'}</button>
+          </div>
         </div>
-      `
-        )
+      `;
+        })
         .join('')}
     </div>
   `;
@@ -530,20 +689,27 @@ function renderLessonPlayer() {
 
         <div class="player-panel">
           <h3 style="margin-bottom:12px;">Descrição &amp; Frases-Chave</h3>
-          <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Clique no ▶ ao lado de qualquer frase para treinar a pronúncia isoladamente.</p>
+          <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Clique no ▶ para ouvir ou no 🎤 para falar e testar sua pronúncia.</p>
           ${lesson.sentences
-            .map(
-              (s, i) => `
+            .map((s, i) => {
+              const key = `lesson-${lesson.id}-${i}`;
+              const isListening = listeningKey === key;
+              return `
             <div class="sentence-item ${activeSpeakingIdx === i ? 'speaking' : ''}">
-              <div>
+              <div style="flex:1;">
                 <div style="font-weight:700;font-size:15px;">${i + 1}. ${escapeHtml(s.en)}</div>
                 <div style="font-size:13px;color:var(--text-muted);margin-top:2px;">${escapeHtml(s.pt)}</div>
                 ${s.note ? `<div style="font-size:12px;color:var(--accent-violet);margin-top:4px;">💡 ${escapeHtml(s.note)}</div>` : ''}
+                ${isListening ? '<div style="font-size:12px;color:var(--accent-pink);font-weight:700;margin-top:6px;">🎙 Ouvindo... fale a frase em inglês agora!</div>' : ''}
+                ${renderSpeechFeedback(key)}
               </div>
-              <button class="btn-play-line" data-speak-idx="${i}" title="Ouvir frase">▶</button>
+              <div class="sentence-actions">
+                <button class="btn-play-line" data-speak-idx="${i}" title="Ouvir frase">▶</button>
+                <button class="btn-mic-line ${isListening ? 'listening' : ''}" data-mic-key="${key}" data-mic-text="${escapeHtml(s.en)}" title="Falar e verificar pronúncia">${isListening ? '⏹' : '🎤'}</button>
+              </div>
             </div>
-          `
-            )
+          `;
+            })
             .join('')}
         </div>
       </div>
@@ -926,6 +1092,12 @@ function bindEvents() {
   document.querySelectorAll('[data-speak]').forEach((btn) => {
     btn.addEventListener('click', () => {
       speakText(btn.dataset.speak, speechRate);
+    });
+  });
+
+  document.querySelectorAll('[data-mic-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      startPronunciationCheck(btn.dataset.micKey, btn.dataset.micText);
     });
   });
 
